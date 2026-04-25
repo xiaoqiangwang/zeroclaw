@@ -63,6 +63,7 @@ pub struct BrowserTool {
     allowed_domains: Vec<String>,
     session_name: Option<String>,
     backend: String,
+    agent_browser_extra_args: Vec<String>,
     #[allow(dead_code)] // read only with browser-native feature
     native_headless: bool,
     #[allow(dead_code)]
@@ -210,6 +211,7 @@ impl BrowserTool {
             allowed_domains,
             session_name,
             "agent_browser".into(),
+            Vec::new(),
             true,
             "http://127.0.0.1:9515".into(),
             None,
@@ -223,6 +225,7 @@ impl BrowserTool {
         allowed_domains: Vec<String>,
         session_name: Option<String>,
         backend: String,
+        agent_browser_extra_args: Vec<String>,
         native_headless: bool,
         native_webdriver_url: String,
         native_chrome_path: Option<String>,
@@ -233,6 +236,7 @@ impl BrowserTool {
             allowed_domains: normalize_domains(allowed_domains),
             session_name,
             backend,
+            agent_browser_extra_args: normalize_agent_browser_args(agent_browser_extra_args),
             native_headless,
             native_webdriver_url,
             native_chrome_path,
@@ -469,8 +473,7 @@ impl BrowserTool {
             cmd.arg("--session").arg(session);
         }
 
-        // Add --json for machine-readable output
-        cmd.args(args).arg("--json");
+        cmd.args(self.compose_agent_browser_args(args));
 
         debug!("Running: agent-browser {} --json", args.join(" "));
 
@@ -506,6 +509,15 @@ impl BrowserTool {
                 error: Some(stderr.trim().to_string()),
             })
         }
+    }
+
+    fn compose_agent_browser_args(&self, args: &[&str]) -> Vec<String> {
+        let mut full_args =
+            Vec::with_capacity(self.agent_browser_extra_args.len() + args.len() + 1);
+        full_args.extend(self.agent_browser_extra_args.iter().cloned());
+        full_args.extend(args.iter().map(|arg| (*arg).to_string()));
+        full_args.push("--json".to_string());
+        full_args
     }
 
     /// Execute a browser action via agent-browser CLI
@@ -2027,6 +2039,13 @@ fn normalize_domains(domains: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+fn normalize_agent_browser_args(args: Vec<String>) -> Vec<String> {
+    args.into_iter()
+        .map(|arg| arg.trim().to_string())
+        .filter(|arg| !arg.is_empty())
+        .collect()
+}
+
 fn endpoint_reachable(endpoint: &reqwest::Url, timeout: Duration) -> bool {
     let host = match endpoint.host_str() {
         Some(host) if !host.is_empty() => host,
@@ -2366,6 +2385,7 @@ mod tests {
             vec!["example.com".into()],
             None,
             "auto".into(),
+            Vec::new(),
             true,
             "http://127.0.0.1:9515".into(),
             None,
@@ -2382,6 +2402,7 @@ mod tests {
             vec!["example.com".into()],
             None,
             "computer_use".into(),
+            Vec::new(),
             true,
             "http://127.0.0.1:9515".into(),
             None,
@@ -2401,6 +2422,7 @@ mod tests {
             vec!["example.com".into()],
             None,
             "computer_use".into(),
+            Vec::new(),
             true,
             "http://127.0.0.1:9515".into(),
             None,
@@ -2421,6 +2443,7 @@ mod tests {
             vec!["example.com".into()],
             None,
             "computer_use".into(),
+            Vec::new(),
             true,
             "http://127.0.0.1:9515".into(),
             None,
@@ -2442,6 +2465,7 @@ mod tests {
             vec!["example.com".into()],
             None,
             "computer_use".into(),
+            Vec::new(),
             true,
             "http://127.0.0.1:9515".into(),
             None,
@@ -2657,5 +2681,45 @@ mod tests {
         } else {
             assert_eq!(cmd, "agent-browser");
         }
+    }
+
+    #[test]
+    fn agent_browser_extra_args_are_normalized() {
+        let normalized = normalize_agent_browser_args(vec![
+            "  --profile  ".into(),
+            "".into(),
+            "  ".into(),
+            "my-session".into(),
+        ]);
+
+        assert_eq!(normalized, vec!["--profile", "my-session"]);
+    }
+
+    #[test]
+    fn compose_agent_browser_args_includes_extra_args_and_json() {
+        let security = Arc::new(SecurityPolicy::default());
+        let tool = BrowserTool::new_with_backend(
+            security,
+            vec!["example.com".into()],
+            Some("test-session".into()),
+            "agent_browser".into(),
+            vec!["--profile".into(), "my-session".into()],
+            true,
+            "http://127.0.0.1:9515".into(),
+            None,
+            ComputerUseConfig::default(),
+        );
+
+        let args = tool.compose_agent_browser_args(&["open", "https://example.com"]);
+        assert_eq!(
+            args,
+            vec![
+                "--profile".to_string(),
+                "my-session".to_string(),
+                "open".to_string(),
+                "https://example.com".to_string(),
+                "--json".to_string()
+            ]
+        );
     }
 }

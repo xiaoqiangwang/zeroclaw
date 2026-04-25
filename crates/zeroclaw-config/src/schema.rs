@@ -2637,6 +2637,26 @@ impl Default for BrowserComputerUseConfig {
     }
 }
 
+/// agent-browser CLI configuration (`[browser.agent_browser]` section).
+#[derive(Debug, Clone, Serialize, Deserialize, Configurable)]
+#[cfg_attr(feature = "schema-export", derive(schemars::JsonSchema))]
+#[prefix = "browser.agent-browser"]
+pub struct BrowserAgentBrowserConfig {
+    /// Extra global CLI args forwarded to `agent-browser` before action arguments.
+    ///
+    /// Example: `extra_args = ["--profile", "my-profile"]`
+    #[serde(default)]
+    pub extra_args: Vec<String>,
+}
+
+impl Default for BrowserAgentBrowserConfig {
+    fn default() -> Self {
+        Self {
+            extra_args: Vec::new(),
+        }
+    }
+}
+
 /// Browser automation configuration (`[browser]` section).
 ///
 /// Controls the `browser_open` tool and browser automation backends.
@@ -2656,6 +2676,10 @@ pub struct BrowserConfig {
     /// Browser automation backend: "agent_browser" | "rust_native" | "computer_use" | "auto"
     #[serde(default = "default_browser_backend")]
     pub backend: String,
+    /// agent-browser specific CLI configuration
+    #[serde(default)]
+    #[nested]
+    pub agent_browser: BrowserAgentBrowserConfig,
     /// Headless mode for rust-native backend
     #[serde(default = "default_true")]
     pub native_headless: bool,
@@ -2690,6 +2714,7 @@ impl Default for BrowserConfig {
             allowed_domains: vec!["*".into()],
             session_name: None,
             backend: default_browser_backend(),
+            agent_browser: BrowserAgentBrowserConfig::default(),
             native_headless: default_true(),
             native_webdriver_url: default_browser_webdriver_url(),
             native_chrome_path: None,
@@ -13517,6 +13542,7 @@ default_temperature = 0.7
         assert!(b.enabled);
         assert_eq!(b.allowed_domains, vec!["*".to_string()]);
         assert_eq!(b.backend, "agent_browser");
+        assert!(b.agent_browser.extra_args.is_empty());
         assert!(b.native_headless);
         assert_eq!(b.native_webdriver_url, "http://127.0.0.1:9515");
         assert!(b.native_chrome_path.is_none());
@@ -13535,6 +13561,9 @@ default_temperature = 0.7
             allowed_domains: vec!["example.com".into(), "docs.example.com".into()],
             session_name: None,
             backend: "auto".into(),
+            agent_browser: BrowserAgentBrowserConfig {
+                extra_args: vec!["--profile".into(), "zeroclaw-ci".into()],
+            },
             native_headless: false,
             native_webdriver_url: "http://localhost:4444".into(),
             native_chrome_path: Some("/usr/bin/chromium".into()),
@@ -13554,6 +13583,10 @@ default_temperature = 0.7
         assert_eq!(parsed.allowed_domains.len(), 2);
         assert_eq!(parsed.allowed_domains[0], "example.com");
         assert_eq!(parsed.backend, "auto");
+        assert_eq!(
+            parsed.agent_browser.extra_args,
+            vec!["--profile".to_string(), "zeroclaw-ci".to_string()]
+        );
         assert!(!parsed.native_headless);
         assert_eq!(parsed.native_webdriver_url, "http://localhost:4444");
         assert_eq!(
@@ -13582,6 +13615,34 @@ default_temperature = 0.7
         let parsed = parse_test_config(minimal);
         assert!(parsed.browser.enabled);
         assert_eq!(parsed.browser.allowed_domains, vec!["*".to_string()]);
+        assert!(parsed.browser.agent_browser.extra_args.is_empty());
+    }
+
+    #[test]
+    async fn browser_config_parses_agent_browser_subsection() {
+        let config_toml = r#"
+workspace_dir = "/tmp/ws"
+config_path = "/tmp/config.toml"
+default_temperature = 0.7
+
+[browser]
+enabled = true
+backend = "agent_browser"
+allowed_domains = ["example.com"]
+
+[browser.agent_browser]
+extra_args = ["--profile", "qa-session", "--no-cache"]
+"#;
+
+        let parsed = parse_test_config(config_toml);
+        assert_eq!(
+            parsed.browser.agent_browser.extra_args,
+            vec![
+                "--profile".to_string(),
+                "qa-session".to_string(),
+                "--no-cache".to_string()
+            ]
+        );
     }
 
     // ── Environment variable overrides (Docker support) ─────────
